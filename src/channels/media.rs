@@ -523,6 +523,161 @@ impl fmt::Display for ResumeState {
     }
 }
 
+/// Type of a media track.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TrackType {
+    /// Text track (e.g. subtitles or captions).
+    Text,
+    /// Audio track.
+    Audio,
+    /// Video track.
+    Video,
+}
+
+impl FromStr for TrackType {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<TrackType, Error> {
+        match s {
+            "TEXT" | "text" => Ok(TrackType::Text),
+            "AUDIO" | "audio" => Ok(TrackType::Audio),
+            "VIDEO" | "video" => Ok(TrackType::Video),
+            _ => Err(Error::Internal(format!("Unknown track type {}", s))),
+        }
+    }
+}
+
+impl fmt::Display for TrackType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let track_type = match *self {
+            TrackType::Text => "TEXT",
+            TrackType::Audio => "AUDIO",
+            TrackType::Video => "VIDEO",
+        };
+
+        write!(f, "{}", track_type)
+    }
+}
+
+/// Subtype of a text track.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TextTrackType {
+    /// Transcription or translation of the dialogue.
+    Subtitles,
+    /// Transcription of the dialogue and sound effects, for the hearing impaired.
+    Captions,
+    /// Textual descriptions of the video content.
+    Descriptions,
+    /// Chapter titles.
+    Chapters,
+    /// Metadata intended for scripts, not displayed.
+    Metadata,
+}
+
+impl FromStr for TextTrackType {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<TextTrackType, Error> {
+        match s {
+            "SUBTITLES" | "subtitles" => Ok(TextTrackType::Subtitles),
+            "CAPTIONS" | "captions" => Ok(TextTrackType::Captions),
+            "DESCRIPTIONS" | "descriptions" => Ok(TextTrackType::Descriptions),
+            "CHAPTERS" | "chapters" => Ok(TextTrackType::Chapters),
+            "METADATA" | "metadata" => Ok(TextTrackType::Metadata),
+            _ => Err(Error::Internal(format!("Unknown text track type {}", s))),
+        }
+    }
+}
+
+impl fmt::Display for TextTrackType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text_track_type = match *self {
+            TextTrackType::Subtitles => "SUBTITLES",
+            TextTrackType::Captions => "CAPTIONS",
+            TextTrackType::Descriptions => "DESCRIPTIONS",
+            TextTrackType::Chapters => "CHAPTERS",
+            TextTrackType::Metadata => "METADATA",
+        };
+
+        write!(f, "{}", text_track_type)
+    }
+}
+
+/// Describes a media track (e.g. a subtitles track).
+///
+/// See also the [`Track` Cast reference](https://developers.google.com/cast/docs/reference/web_sender/chrome.cast.media.Track).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    /// Unique identifier of the track within the context of a `Media` object.
+    pub track_id: u32,
+    /// Type of the track.
+    pub track_type: TrackType,
+    /// Identifier of the track's content, typically the URL of an out-of-band text track
+    /// (e.g. a WebVTT file). The receiver fetches it, so it must be reachable from the cast
+    /// device and served with CORS headers.
+    pub track_content_id: Option<String>,
+    /// MIME type of the track content (e.g. `text/vtt`).
+    pub track_content_type: Option<String>,
+    /// Subtype of a text track. Only relevant when `track_type` is `TrackType::Text`.
+    pub subtype: Option<TextTrackType>,
+    /// Human-readable name of the track.
+    pub name: Option<String>,
+    /// Language of the track as an RFC 5646 tag (e.g. `en-US`).
+    pub language: Option<String>,
+}
+
+impl Track {
+    /// Creates an out-of-band subtitles text track.
+    ///
+    /// # Arguments
+    /// * `track_id` - Unique track identifier, to reference in `LoadOptions::active_track_ids`;
+    /// * `url` - URL of the subtitles file, reachable from the cast device;
+    /// * `content_type` - MIME type of the subtitles file (e.g. `text/vtt`).
+    pub fn subtitles<S: Into<String>>(track_id: u32, url: S, content_type: S) -> Track {
+        Track {
+            track_id,
+            track_type: TrackType::Text,
+            track_content_id: Some(url.into()),
+            track_content_type: Some(content_type.into()),
+            subtype: Some(TextTrackType::Subtitles),
+            name: None,
+            language: None,
+        }
+    }
+
+    fn encode(&self) -> proxies::media::Track {
+        proxies::media::Track {
+            track_id: self.track_id,
+            typ: self.track_type.to_string(),
+            track_content_id: self.track_content_id.clone(),
+            track_content_type: self.track_content_type.clone(),
+            subtype: self.subtype.map(|s| s.to_string()),
+            name: self.name.clone(),
+            language: self.language.clone(),
+        }
+    }
+}
+
+impl TryFrom<&proxies::media::Track> for Track {
+    type Error = Error;
+
+    fn try_from(t: &proxies::media::Track) -> Result<Self, Error> {
+        Ok(Self {
+            track_id: t.track_id,
+            track_type: TrackType::from_str(&t.typ)?,
+            track_content_id: t.track_content_id.clone(),
+            track_content_type: t.track_content_type.clone(),
+            subtype: t
+                .subtype
+                .as_deref()
+                .map(TextTrackType::from_str)
+                .transpose()?,
+            name: t.name.clone(),
+            language: t.language.clone(),
+        })
+    }
+}
+
 /// This data structure describes a media stream.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Media {
@@ -539,6 +694,9 @@ pub struct Media {
     pub metadata: Option<Metadata>,
     /// Duration of the currently playing stream in seconds.
     pub duration: Option<f32>,
+    /// Tracks of the media (e.g. out-of-band subtitles). Use `LoadOptions::active_track_ids` to
+    /// enable them on load.
+    pub tracks: Option<Vec<Track>>,
 }
 
 impl Media {
@@ -551,6 +709,10 @@ impl Media {
             content_type: self.content_type.clone(),
             metadata,
             duration: self.duration,
+            tracks: self
+                .tracks
+                .as_ref()
+                .map(|tracks| tracks.iter().map(Track::encode).collect()),
         }
     }
 }
@@ -565,6 +727,11 @@ impl TryFrom<&proxies::media::Media> for Media {
             content_type: m.content_type.to_string(),
             metadata: m.metadata.as_ref().map(TryInto::try_into).transpose()?,
             duration: m.duration,
+            tracks: m
+                .tracks
+                .as_ref()
+                .map(|tracks| tracks.iter().map(Track::try_from).collect())
+                .transpose()?,
         })
     }
 }
@@ -740,12 +907,14 @@ pub struct LoadFailed {
 }
 
 /// The additional options for a load command request.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LoadOptions {
     /// The current time of the content to start the playback at.
     pub current_time: f64,
     /// Whether to start playback automatically after the media has been loaded.
     pub autoplay: bool,
+    /// Identifiers of the `Media::tracks` to enable once the media has been loaded.
+    pub active_track_ids: Option<Vec<u32>>,
 }
 
 impl Default for LoadOptions {
@@ -753,6 +922,7 @@ impl Default for LoadOptions {
         LoadOptions {
             current_time: 0f64,
             autoplay: true,
+            active_track_ids: None,
         }
     }
 }
@@ -1099,6 +1269,7 @@ where
             autoplay: options.autoplay,
             custom_data: proxies::media::CustomData::new(),
             queue_data: queue.map(|qd| qd.encode()),
+            active_track_ids: options.active_track_ids,
         })?;
 
         self.message_manager.send(CastMessage {
@@ -1591,6 +1762,38 @@ mod tests {
             assert_eq!(1.0, entry.playback_rate);
             assert_eq!(2300, entry.supported_media_commands);
         }
+    }
+
+    #[test]
+    fn test_encode_media_with_subtitles_track() {
+        let media = Media {
+            content_id: "http://example.com/video.mp4".to_string(),
+            stream_type: StreamType::Buffered,
+            content_type: "video/mp4".to_string(),
+            metadata: None,
+            duration: None,
+            tracks: Some(vec![Track {
+                language: Some("en".to_string()),
+                ..Track::subtitles(1, "http://example.com/subs.vtt", "text/vtt")
+            }]),
+        };
+
+        let encoded = serde_json::to_value(media.encode()).unwrap();
+
+        assert_eq!(
+            serde_json::json!([{
+                "trackId": 1,
+                "type": "TEXT",
+                "trackContentId": "http://example.com/subs.vtt",
+                "trackContentType": "text/vtt",
+                "subtype": "SUBTITLES",
+                "language": "en"
+            }]),
+            encoded["tracks"]
+        );
+
+        let decoded: proxies::media::Media = serde_json::from_value(encoded).unwrap();
+        assert_eq!(media, Media::try_from(&decoded).unwrap());
     }
 
     #[test]

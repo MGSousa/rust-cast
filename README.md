@@ -54,6 +54,15 @@ $ cargo run --example rust_caster -- -a 192.168.0.100 -m http://commondatastorag
 // Stream a video of specific format with buffering.
 $ cargo run --example rust_caster -- -a 192.168.0.100 -m http://xxx.webm --media-type video/webm --media-stream-type buffered
 
+// Stream a local video file (served to the device over HTTP, with seeking support).
+$ cargo run --example rust_caster -- -a 192.168.0.100 -m ~/Videos/movie.mp4
+
+// Stream a video with subtitles from a local SRT or WebVTT file.
+$ cargo run --example rust_caster -- -a 192.168.0.100 -m ~/Videos/movie.mkv --media-subtitles ~/Videos/movie.srt
+
+// Stream a video with subtitles from a WebVTT URL.
+$ cargo run --example rust_caster -- -a 192.168.0.100 -m http://xxx.mp4 --media-subtitles http://xxx.vtt
+
 // Stream video from YouTube (doesn't work with the latest YouTube app, fix is welcome).
 $ cargo run --example rust_caster -- -a 192.168.0.100 -m 7LcUOEP7Brc --media-app youtube
 
@@ -77,6 +86,22 @@ $ cargo run --example rust_caster -- -a 192.168.0.100 --media-app youtube --medi
 ```
 
 For all possible values of `--media-type` see [Supported Media for Google Cast](https://developers.google.com/cast/docs/media).
+For local files, `--media-type` is guessed from the file extension when omitted.
+
+### Local files and subtitles
+
+When `-m` or `--media-subtitles` is a path to a local file, the example serves it to the device with a small HTTP
+server, listening on a random port of the network interface used to reach the device. The device must be able to
+reach that port, so make sure it isn't blocked by a firewall. Serving local files requires the device IP address
+(`-a`, or discovery), not a host name.
+
+* Subtitles are loaded as a text track, and Google Cast devices
+  [don't support SRT text tracks](https://developers.google.com/cast/docs/media): local SRT files are converted to
+  WebVTT on the fly, while subtitles URLs must already point to WebVTT files served with CORS headers.
+* Subtitles embedded in the media file (e.g. in MKV files) aren't shown by the device, extract them to an SRT file
+  first (e.g. `ffmpeg -i movie.mkv -map 0:s:0 movie.srt`).
+* MKV isn't officially supported by Google Cast devices, but most of them play it when its codecs are supported, so
+  local MKV files are announced as `video/mp4`.
 
 # DNS TXT Record description
 
