@@ -63,6 +63,9 @@ pub mod media {
 
         #[serde(rename = "queueData", skip_serializing_if = "Option::is_none")]
         pub queue_data: Option<QueueData>,
+
+        #[serde(rename = "activeTrackIds", skip_serializing_if = "Option::is_none")]
+        pub active_track_ids: Option<Vec<u32>>,
     }
 
     /// https://developers.google.com/cast/docs/reference/web_sender/chrome.cast.media.QueueItem
@@ -185,6 +188,27 @@ pub mod media {
         pub metadata: Option<Metadata>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub duration: Option<f32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub tracks: Option<Vec<Track>>,
+    }
+
+    /// https://developers.google.com/cast/docs/reference/web_sender/chrome.cast.media.Track
+    #[derive(Serialize, Deserialize, Debug)]
+    pub struct Track {
+        #[serde(rename = "trackId")]
+        pub track_id: u32,
+        #[serde(rename = "type")]
+        pub typ: String,
+        #[serde(rename = "trackContentId", skip_serializing_if = "Option::is_none")]
+        pub track_content_id: Option<String>,
+        #[serde(rename = "trackContentType", skip_serializing_if = "Option::is_none")]
+        pub track_content_type: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub subtype: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub language: Option<String>,
     }
 
     #[derive(Serialize, Deserialize, Debug)]
